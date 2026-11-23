@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# wayvnc entry point: wait for the configured bind address, then make sure the
-# headless output exists and serve it. Creating the headless output is skipped
-# while the address is absent, so wayvnc does not restart-loop (and toggle the
-# monitor, warping the cursor) when e.g. Tailscale is down.
+# wayvnc entry point: wait for the configured bind address, then serve the
+# physical laptop panel (eDP-2). Waiting keeps wayvnc from restart-looping when
+# e.g. Tailscale is down and the bind address does not exist yet.
 set -u
 
 config="${WAYVNC_CONFIG:-$HOME/.config/wayvnc/config}"
 
-log() { printf 'wayvnc-headless: %s\n' "$*" >&2; }
+log() { printf 'wayvnc-edp: %s\n' "$*" >&2; }
 
 bind_address() {
   local addr
@@ -35,7 +34,4 @@ if [ -n "$address" ] && ! address_present "$address"; then
   log "$address is up, starting wayvnc"
 fi
 
-dir=$(cd -- "$(dirname -- "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
-name=$("$dir/hypr-headless-output") || exit 1
-
-exec /usr/bin/wayvnc --config="$config" --output="$name" --max-fps=60 "$@"
+exec /usr/bin/wayvnc --config="$config" --output=eDP-2 --max-fps=60 "$@"
