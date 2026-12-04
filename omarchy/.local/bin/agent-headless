@@ -1,0 +1,502 @@
+#!/bin/bash
+# agent-headless - private headless Hyprland sessions for agents.
+#
+# Hyprland 0.56.2 always creates a headless aquamarine backend, but its GBM
+# allocator still needs a DRM fd.  A second logind session cannot TakeControl
+# ("Device or resource busy"), so libseat's noop backend is used to open the
+# card/render nodes directly.  That never takes DRM master, so the user's
+# session is untouched.  HYPRLAND_HEADLESS_ONLY is kept for newer Hyprland
+# builds that honour it.
+#
+# Hyprland's IPC sockets live in $XDG_RUNTIME_DIR/hypr/<signature>/, which
+# must stay below the 108-byte sun_path limit.  The state directory therefore
+# holds a `run` symlink to a short /run/user/<uid>/ah-<hash> path, which is the
+# XDG_RUNTIME_DIR actually exported.
+#
+# Input is read-only: the private session cannot open /dev/input devices, so
+# headless apps can render and be screenshotted but cannot receive keyboard or
+# mouse input.  Audio is muted: PulseAudio/PipeWire/JACK point at non-existent
+# private endpoints, SDL uses the dummy driver, OpenAL uses null, and ALSA is
+# routed to a null device.  Audio-requiring apps may log errors or need audio
+# disabled in-app.
+
+set -uo pipefail
+
+STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/agent-headless"
+DEFAULT_NAME="default"
+DEFAULT_SIZE="1920x1080"
+
+die() {
+  printf 'agent-headless: %s\n' "$*" >&2
+  exit 1
+}
+
+usage() {
+  cat <<'EOF'
+Usage: agent-headless <command> [args]
+
+Commands:
+  start [name] [WxH]        Start a private headless Hyprland session
+                            (default name: default, default size: 1920x1080)
+  stop [name]               Stop the session and clean its runtime dir
+  status [name]             Show whether the session is running
+  env [name]                Print the session's exported environment
+  run [name] -- command...  Run a command inside the session
+  screenshot [name] [path]  Capture HEADLESS-1 with grim
+
+Notes:
+  Headless apps cannot receive keyboard or mouse input.
+  Audio is muted: PulseAudio/PipeWire/JACK point at non-existent private
+  endpoints, SDL uses the dummy driver, OpenAL uses null, and ALSA uses a
+  null device.  Audio-requiring apps may log errors or need audio disabled
+  in-app.
+EOF
+}
+
+valid_name() {
+  [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]] && [ "$1" != "." ] && [ "$1" != ".." ]
+}
+
+valid_size() {
+  [[ "$1" =~ ^[1-9][0-9]*x[1-9][0-9]*$ ]]
+}
+
+state_dir_for() {
+  printf '%s/%s\n' "$STATE_ROOT" "$1"
+}
+
+runtime_dir_for() {
+  local name="$1" uid base hash
+  uid="$(id -u)"
+  base="/run/user/$uid"
+  if [ ! -d "$base" ]; then
+    base="${XDG_RUNTIME_DIR:-}"
+  fi
+  [ -n "$base" ] && [ -d "$base" ] || die "no writable user runtime dir (looked for /run/user/$uid)"
+  hash="$(printf '%s' "$name" | sha256sum | cut -c1-8)"
+  printf '%s/ah-%s\n' "$base" "$hash"
+}
+
+session_pid() {
+  local dir="$1" pid cmdline
+  [ -f "$dir/pid" ] || return 1
+  pid="$(cat "$dir/pid" 2>/dev/null || true)"
+  [ -n "$pid" ] || return 1
+  [ "$(cat "/proc/$pid/comm" 2>/dev/null || true)" = "Hyprland" ] || return 1
+  cmdline="$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null || true)"
+  case "$cmdline" in
+    *"--config $dir/hyprland.lua"*) ;;
+    *) return 1 ;;
+  esac
+  kill -0 "$pid" 2>/dev/null || return 1
+  printf '%s\n' "$pid"
+}
+
+hyprctl_session() {
+  local rt="$1" sig="$2"
+  shift 2
+  XDG_RUNTIME_DIR="$rt" HYPRLAND_INSTANCE_SIGNATURE="$sig" hyprctl "$@"
+}
+
+clean_session_files() {
+  local dir="$1"
+  rm -f "$dir/pid" "$dir/runtime" "$dir/signature" "$dir/wayland" "$dir/display" "$dir/env"
+  [ -L "$dir/run" ] && rm -f "$dir/run"
+}
+
+startup_fail() {
+  local msg="$1" dir="$2" rt="$3" out_log="$4" sig="$5" pid="$6" rtlog=""
+  printf 'agent-headless: %s\n' "$msg" >&2
+  if [ -n "$sig" ] && [ -f "$rt/hypr/$sig/hyprland.lock" ]; then
+    pid="$(sed -n 1p "$rt/hypr/$sig/hyprland.lock" 2>/dev/null || true)"
+    rtlog="$rt/hypr/$sig/hyprland.log"
+  fi
+  if [ -z "$pid" ]; then
+    pid="$(pgrep -f -- "Hyprland --config $dir/hyprland.lua" 2>/dev/null | head -n 1)"
+  fi
+  if [ -n "$pid" ]; then
+    kill -TERM "$pid" 2>/dev/null || true
+    local i
+    for i in $(seq 1 25); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.2
+    done
+    kill -KILL "$pid" 2>/dev/null || true
+  fi
+  if [ -f "$out_log" ]; then
+    printf 'agent-headless: startup output (%s):\n' "$out_log" >&2
+    tail -n 15 "$out_log" >&2 || true
+  fi
+  if [ -n "$rtlog" ] && [ -f "$rtlog" ]; then
+    printf 'agent-headless: compositor log (%s):\n' "$rtlog" >&2
+    tail -n 20 "$rtlog" >&2 || true
+  fi
+  rm -rf "$rt"
+  clean_session_files "$dir"
+  return 1
+}
+
+cmd_start() {
+  local name="${1:-$DEFAULT_NAME}" size="${2:-$DEFAULT_SIZE}"
+  valid_name "$name" || die "invalid session name '$name' (allowed: letters, digits, . _ -)"
+  valid_size "$size" || die "invalid size '$size' (expected WxH, e.g. 1920x1080)"
+  local w="${size%x*}" h="${size#*x}"
+  local dir rt cfg out_log pid_file
+  dir="$(state_dir_for "$name")"
+  rt="$(runtime_dir_for "$name")"
+  cfg="$dir/hyprland.lua"
+  out_log="$dir/hyprland.out"
+  pid_file="$dir/pid"
+
+  local running
+  if running="$(session_pid "$dir")"; then
+    printf "agent-headless: '%s' is already running (pid %s)\n" "$name" "$running"
+    return 0
+  fi
+
+  command -v Hyprland >/dev/null 2>&1 || die "Hyprland not found in PATH"
+  command -v hyprctl >/dev/null 2>&1 || die "hyprctl not found in PATH"
+  command -v jq >/dev/null 2>&1 || die "jq not found in PATH"
+  command -v setsid >/dev/null 2>&1 || die "setsid not found in PATH"
+
+  [ ${#rt} -le 27 ] || die "runtime dir path is too long for Hyprland's Unix sockets: $rt"
+
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  rm -rf "$rt"
+  mkdir -p "$rt"
+  chmod 700 "$rt"
+  ln -s "$rt" "$dir/run"
+
+  cat >"$cfg" <<EOF
+hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1, disabled = true })
+hl.monitor({ output = "HEADLESS-1", mode = "${w}x${h}@60", position = "0x0", scale = 1 })
+hl.config({
+  xwayland = { enabled = true, force_zero_scaling = true },
+  ecosystem = { no_update_news = true, no_donation_nag = true },
+  misc = { disable_hyprland_logo = true, disable_splash_rendering = true, force_default_wallpaper = 0, disable_watchdog_warning = true, disable_xdg_env_checks = true, disable_hyprland_guiutils_check = true },
+  animations = { enabled = false },
+  debug = { disable_logs = false, enable_stdout_logs = false },
+})
+EOF
+
+  cat >"$dir/alsa-null.conf" <<'EOF'
+pcm.!default {
+  type null
+}
+ctl.!default {
+  type null
+}
+EOF
+
+  setsid env \
+    -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE \
+    -u HYPRLAND_CMD -u HYPRLAND_CONFIG -u HYPRLAND_TRACE \
+    -u XDG_ACTIVATION_TOKEN -u DESKTOP_STARTUP_ID \
+    -u DBUS_SESSION_BUS_ADDRESS -u DBUS_SESSION_BUS_PID \
+    -u XDG_SESSION_ID -u XDG_SESSION_PATH -u XDG_SESSION_DESKTOP -u XDG_SESSION_CLASS \
+    -u XDG_SEAT -u XDG_VTNR -u MANAGERPID \
+    -u AQ_DRM_DEVICES -u AQ_NO_MODIFIERS -u AQ_NO_ATOMIC -u AQ_MGPU_NO_EXPLICIT \
+    XDG_RUNTIME_DIR="$rt" \
+    XDG_SESSION_TYPE=wayland \
+    XDG_CURRENT_DESKTOP=Hyprland \
+    LIBSEAT_BACKEND=noop \
+    HYPRLAND_HEADLESS_ONLY=1 \
+    HYPRLAND_NO_SD_VARS=1 \
+    HYPRLAND_NO_SD_NOTIFY=1 \
+    HYPRLAND_NO_SD_TARGET=1 \
+    HYPRLAND_NO_CRASHREPORTER=1 \
+    HYPRLAND_NO_RT=1 \
+    Hyprland --config "$cfg" >"$out_log" 2>&1 &
+  local launch_pid=$!
+  printf '%s\n' "$launch_pid" >"$pid_file"
+
+  local sig="" out="" deadline=$((SECONDS + 20))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    sig="$(find "$rt/hypr" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | head -n 1)"
+    if [ -n "$sig" ] && [ -f "$rt/hypr/$sig/hyprland.lock" ]; then
+      out="$(hyprctl_session "$rt" "$sig" -j monitors 2>/dev/null || true)"
+      if printf '%s' "$out" | jq -e 'type == "array"' >/dev/null 2>&1; then
+        break
+      fi
+    fi
+    if ! kill -0 "$launch_pid" 2>/dev/null && ! pgrep -f -- "Hyprland --config $cfg" >/dev/null 2>&1; then
+      break
+    fi
+    sleep 0.2
+  done
+
+  if [ -z "$sig" ] || ! printf '%s' "$out" | jq -e 'type == "array"' >/dev/null 2>&1; then
+    startup_fail "failed to start Hyprland for '$name'" "$dir" "$rt" "$out_log" "$sig" "$launch_pid"
+    return 1
+  fi
+
+  local pid wd
+  pid="$(sed -n 1p "$rt/hypr/$sig/hyprland.lock" 2>/dev/null || true)"
+  wd="$(sed -n 2p "$rt/hypr/$sig/hyprland.lock" 2>/dev/null || true)"
+  if [ -z "$pid" ] || [ -z "$wd" ]; then
+    startup_fail "Hyprland did not write its lock file for '$name'" "$dir" "$rt" "$out_log" "$sig" "$launch_pid"
+    return 1
+  fi
+  printf '%s\n' "$pid" >"$pid_file"
+  printf '%s\n' "$rt" >"$dir/runtime"
+  printf '%s\n' "$sig" >"$dir/signature"
+  printf '%s\n' "$wd" >"$dir/wayland"
+
+  local resp
+  resp="$(hyprctl_session "$rt" "$sig" output create headless HEADLESS-1 2>&1 || true)"
+  case "$resp" in
+    ok | "Name already taken") ;;
+    *)
+      startup_fail "failed to create HEADLESS-1: $resp" "$dir" "$rt" "$out_log" "$sig" "$pid"
+      return 1
+      ;;
+  esac
+
+  deadline=$((SECONDS + 10))
+  local mon=""
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    mon="$(hyprctl_session "$rt" "$sig" -j monitors 2>/dev/null || true)"
+    if printf '%s' "$mon" | jq -e --arg n HEADLESS-1 'any(.[]; .name == $n and .disabled == false)' >/dev/null 2>&1; then
+      break
+    fi
+    sleep 0.2
+  done
+
+  local got_w got_h
+  got_w="$(printf '%s' "$mon" | jq -r --arg n HEADLESS-1 '.[] | select(.name == $n) | .width' 2>/dev/null | head -n 1)"
+  got_h="$(printf '%s' "$mon" | jq -r --arg n HEADLESS-1 '.[] | select(.name == $n) | .height' 2>/dev/null | head -n 1)"
+  if [ "$got_w" != "$w" ] || [ "$got_h" != "$h" ]; then
+    startup_fail "HEADLESS-1 is ${got_w:-missing}x${got_h:-missing}, expected ${w}x${h}" "$dir" "$rt" "$out_log" "$sig" "$pid"
+    return 1
+  fi
+
+  local xpid="" display="" xdeadline=$((SECONDS + 5))
+  while [ "$SECONDS" -lt "$xdeadline" ]; do
+    xpid="$(pgrep -P "$pid" -x Xwayland 2>/dev/null | head -n 1)"
+    [ -n "$xpid" ] && break
+    sleep 0.2
+  done
+  if [ -z "$xpid" ]; then
+    local p
+    for p in $(pgrep -x Xwayland 2>/dev/null); do
+      if tr '\0' '\n' <"/proc/$p/environ" 2>/dev/null | grep -Fqx "XDG_RUNTIME_DIR=$rt"; then
+        xpid="$p"
+        break
+      fi
+    done
+  fi
+  if [ -n "$xpid" ]; then
+    display="$(tr '\0' '\n' <"/proc/$xpid/environ" 2>/dev/null | sed -n 's/^DISPLAY=//p' | head -n 1)"
+    [ -n "$display" ] && printf '%s\n' "$display" >"$dir/display"
+  fi
+
+  {
+    printf 'export XDG_RUNTIME_DIR=%q\n' "$rt"
+    printf 'export WAYLAND_DISPLAY=%q\n' "$wd"
+    printf 'export HYPRLAND_INSTANCE_SIGNATURE=%q\n' "$sig"
+    [ -n "$display" ] && printf 'export DISPLAY=%q\n' "$display"
+    printf 'export XDG_SESSION_TYPE=wayland\n'
+    printf 'export XDG_CURRENT_DESKTOP=Hyprland\n'
+    printf 'export GDK_SCALE=1\n'
+    printf 'export PULSE_SERVER=%q\n' "unix:$rt/no-audio"
+    printf 'export PIPEWIRE_REMOTE=agent-headless-no-audio\n'
+    printf 'export PIPEWIRE_RUNTIME_DIR=%q\n' "$rt"
+    printf 'export JACK_DEFAULT_SERVER=agent-headless-no-audio\n'
+    printf 'export SDL_AUDIODRIVER=dummy\n'
+    printf 'export ALSOFT_DRIVERS=null\n'
+    printf 'export ALSA_CONFIG_PATH=%q\n' "$dir/alsa-null.conf"
+    printf 'export AGENT_HEADLESS_NAME=%q\n' "$name"
+    printf 'export AGENT_HEADLESS_STATE=%q\n' "$dir"
+  } >"$dir/env"
+
+  printf "agent-headless: started '%s' (pid %s)\n" "$name" "$pid"
+  printf '  output: HEADLESS-1 %sx%s\n' "$w" "$h"
+  printf '  wayland: %s (runtime %s)\n' "$wd" "$rt"
+  if [ -n "$display" ]; then
+    printf '  x11: %s\n' "$display"
+  else
+    printf '  x11: unavailable (Xwayland did not start)\n'
+  fi
+  printf '  input: none (read-only)\n'
+  printf '  audio: muted (private/null endpoints)\n'
+  printf '  env: %s\n' "$dir/env"
+}
+
+cmd_stop() {
+  local name="${1:-$DEFAULT_NAME}"
+  valid_name "$name" || die "invalid session name '$name'"
+  local dir rt="" sig="" pid=""
+  dir="$(state_dir_for "$name")"
+  [ -f "$dir/runtime" ] && rt="$(cat "$dir/runtime" 2>/dev/null || true)"
+  [ -f "$dir/signature" ] && sig="$(cat "$dir/signature" 2>/dev/null || true)"
+  pid="$(session_pid "$dir" 2>/dev/null || true)"
+
+  if [ -n "$pid" ]; then
+    if [ -n "$rt" ] && [ -n "$sig" ]; then
+      hyprctl_session "$rt" "$sig" dispatch 'hl.dsp.exit()' >/dev/null 2>&1 || true
+    fi
+    local i
+    for i in $(seq 1 50); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.2
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+      kill -TERM "$pid" 2>/dev/null || true
+      for i in $(seq 1 25); do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.2
+      done
+    fi
+    if kill -0 "$pid" 2>/dev/null; then
+      kill -KILL "$pid" 2>/dev/null || true
+    fi
+    printf "agent-headless: stopped '%s'\n" "$name"
+  else
+    printf "agent-headless: '%s' is not running\n" "$name"
+  fi
+
+  if [ -z "$rt" ]; then
+    local uid base hash
+    uid="$(id -u)"
+    base="/run/user/$uid"
+    [ -d "$base" ] || base="${XDG_RUNTIME_DIR:-}"
+    if [ -n "$base" ] && [ -d "$base" ]; then
+      hash="$(printf '%s' "$name" | sha256sum | cut -c1-8)"
+      rt="$base/ah-$hash"
+    fi
+  fi
+  if [ -n "$rt" ] && [ -d "$rt" ]; then
+    rm -rf "$rt"
+  fi
+  clean_session_files "$dir"
+  return 0
+}
+
+cmd_status() {
+  local name="${1:-$DEFAULT_NAME}"
+  valid_name "$name" || die "invalid session name '$name'"
+  local dir pid rt="" sig="" wd="" disp=""
+  dir="$(state_dir_for "$name")"
+  if ! pid="$(session_pid "$dir")"; then
+    printf '%s: not running\n' "$name"
+    return 1
+  fi
+  [ -f "$dir/runtime" ] && rt="$(cat "$dir/runtime" 2>/dev/null || true)"
+  [ -f "$dir/signature" ] && sig="$(cat "$dir/signature" 2>/dev/null || true)"
+  [ -f "$dir/wayland" ] && wd="$(cat "$dir/wayland" 2>/dev/null || true)"
+  [ -f "$dir/display" ] && disp="$(cat "$dir/display" 2>/dev/null || true)"
+  local mon=""
+  if [ -n "$rt" ] && [ -n "$sig" ]; then
+    mon="$(hyprctl_session "$rt" "$sig" -j monitors 2>/dev/null || true)"
+  fi
+  if printf '%s' "$mon" | jq -e --arg n HEADLESS-1 'any(.[]; .name == $n and .disabled == false)' >/dev/null 2>&1; then
+    local size
+    size="$(printf '%s' "$mon" | jq -r --arg n HEADLESS-1 '.[] | select(.name == $n) | "\(.width)x\(.height)"' | head -n 1)"
+    printf '%s: running (pid %s)\n' "$name" "$pid"
+    printf '  output: HEADLESS-1 %s\n' "$size"
+    [ -n "$wd" ] && printf '  wayland: %s\n' "$wd"
+    [ -n "$disp" ] && printf '  x11: %s\n' "$disp"
+    [ -n "$rt" ] && printf '  runtime: %s\n' "$rt"
+    return 0
+  fi
+  printf '%s: process %s is alive but HEADLESS-1 is not responding\n' "$name" "$pid"
+  return 1
+}
+
+cmd_env() {
+  local name="${1:-$DEFAULT_NAME}"
+  valid_name "$name" || die "invalid session name '$name'"
+  local dir
+  dir="$(state_dir_for "$name")"
+  [ -f "$dir/env" ] || die "no session '$name' (start it first)"
+  session_pid "$dir" >/dev/null 2>&1 || die "session '$name' is not running"
+  cat "$dir/env"
+}
+
+cmd_run() {
+  local name="$DEFAULT_NAME"
+  if [ "${1:-}" != "--" ]; then
+    [ $# -ge 1 ] || die "usage: agent-headless run [name] -- command..."
+    name="$1"
+    shift
+  fi
+  [ "${1:-}" = "--" ] || die "usage: agent-headless run [name] -- command..."
+  shift
+  [ $# -ge 1 ] || die "usage: agent-headless run [name] -- command..."
+  valid_name "$name" || die "invalid session name '$name'"
+  local dir
+  dir="$(state_dir_for "$name")"
+  [ -f "$dir/env" ] || die "no session '$name' (start it first)"
+  session_pid "$dir" >/dev/null 2>&1 || die "session '$name' is not running"
+  (
+    unset WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_RUNTIME_DIR
+    unset XDG_ACTIVATION_TOKEN DESKTOP_STARTUP_ID
+    unset PULSE_SERVER PULSE_CLIENTCONFIG PULSE_COOKIE PIPEWIRE_REMOTE PIPEWIRE_RUNTIME_DIR JACK_DEFAULT_SERVER SDL_AUDIODRIVER ALSOFT_DRIVERS ALSA_CONFIG_PATH
+    # shellcheck disable=SC1090
+    . "$dir/env"
+    exec "$@"
+  )
+}
+
+cmd_screenshot() {
+  local name="${1:-$DEFAULT_NAME}" path="${2:-}"
+  valid_name "$name" || die "invalid session name '$name'"
+  local dir
+  dir="$(state_dir_for "$name")"
+  [ -f "$dir/env" ] || die "no session '$name' (start it first)"
+  session_pid "$dir" >/dev/null 2>&1 || die "session '$name' is not running"
+  command -v grim >/dev/null 2>&1 || die "grim not found in PATH"
+  if [ -z "$path" ]; then
+    path="$dir/screenshot-$(date +%Y%m%d-%H%M%S).png"
+  fi
+  if (
+    unset WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_RUNTIME_DIR
+    unset XDG_ACTIVATION_TOKEN DESKTOP_STARTUP_ID
+    unset PULSE_SERVER PULSE_CLIENTCONFIG PULSE_COOKIE PIPEWIRE_REMOTE PIPEWIRE_RUNTIME_DIR JACK_DEFAULT_SERVER SDL_AUDIODRIVER ALSOFT_DRIVERS ALSA_CONFIG_PATH
+    # shellcheck disable=SC1090
+    . "$dir/env"
+    exec grim -o HEADLESS-1 "$path"
+  ); then
+    printf '%s\n' "$path"
+  else
+    die "grim failed to capture HEADLESS-1"
+  fi
+}
+
+case "${1:-}" in
+  start)
+    shift
+    cmd_start "$@"
+    ;;
+  stop)
+    shift
+    cmd_stop "$@"
+    ;;
+  status)
+    shift
+    cmd_status "$@"
+    ;;
+  env)
+    shift
+    cmd_env "$@"
+    ;;
+  run)
+    shift
+    cmd_run "$@"
+    ;;
+  screenshot)
+    shift
+    cmd_screenshot "$@"
+    ;;
+  -h | --help | help)
+    usage
+    ;;
+  "")
+    usage
+    exit 1
+    ;;
+  *)
+    die "unknown command '$1' (try --help)"
+    ;;
+esac
