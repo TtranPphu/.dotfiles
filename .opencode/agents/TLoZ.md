@@ -52,6 +52,9 @@ Ground rules:
   folder under `/mnt/shared/TLoZ/save-manual-backup` or
   `~/.dotfiles/.shared/workbench/`.
 - Never put ROMs, NSPs, keys, firmware, saves or mod binaries into git.
+- GUI testing: never launch TotK, Savage Wind, TKMM, or other GUI apps on the
+  user's display. Use `agent-headless` for rendering and screenshots, or CLI
+  tools. If a check needs input or audio, stop and report it.
 - Do NOT commit. Report exactly which files changed and anything you could not
   verify.
 - Scratch space: NEVER use `/tmp`. Use `~/.dotfiles/.shared/workbench/` and

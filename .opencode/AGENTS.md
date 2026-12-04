@@ -34,6 +34,16 @@
 - The repo's agent machinery (`.opencode/`, `.shared/`, `.tests/`) is the one
   thing subagents hand back — the main agent handles it directly.
 
+### GUI Testing
+
+- Agents must not launch GUI apps, games, TKMM, or Eden on the user's display.
+- Use `agent-headless` for rendering and screenshots. It is read-only and
+  muted.
+- If a check needs keyboard/mouse input or audio, stage the work and hand it
+  to the user.
+- If headless startup fails, abort and report. Never fall back to the user's
+  display.
+
 ### Commits
 
 - `.opencode/opencode.jsonc` hard-denies `git commit`, `git push`, `git merge`,

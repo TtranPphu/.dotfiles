@@ -24,6 +24,9 @@ Ground rules:
   list, hand it to the main agent — do not edit it.
 - If the task involves the repo's agent machinery (`.opencode/`, `.shared/`,
   `.tests/`), stop and let the main agent handle it.
+- GUI testing: never launch GUI apps on the user's display. Use
+  `agent-headless` for rendering and screenshots. If a check needs input or
+  audio, stop and report it.
 - Scratch space: NEVER use `/tmp`, including tools' implicit defaults — e.g.
   tmux's `-L` socket dir `/tmp/tmux-$UID`. Put every scratch file, log, socket
   and pid file under `$HOME/.dotfiles/.shared/workbench/`, and delete the folder
