@@ -8,7 +8,6 @@ Compositors, bars, launchers, file manager, and the theme system. See `terminal.
   - `hyprland.lua` loads the Omarchy defaults, then the rest of the user files.
   - User files: `bindings.lua`, `looknfeel.lua`, `monitors.lua`, `input.lua`, `autostart.lua`.
   - Also `hyprsunset.conf` (night light — apply with `omarchy restart hyprsunset`) and `xdph.conf` (screen sharing — applies when the portal restarts).
-  - `hypr-legacy/` holds the retired `.conf` config. Reference only: do not edit or deploy it.
   - Unbind before replacing an Omarchy binding: `hl.unbind(key)` then `o.bind(key, desc, command)` or `hl.bind(key, hl.dsp.*, opts)`.
   - Never edit Omarchy-owned paths (`/usr/share/omarchy/`) — reading them is fine. Override in the user files.
   - Validate every change with `hyprctl reload` then `hyprctl configerrors`.
