@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Combined LLM pill: opencode monthly quota + the combined dollar balance,
-# colored by opencode's rolling bucket. Shown at medium; wide shows the
-# separate opencode/deepseek/kimi pills instead.
+# Combined LLM pill: opencode monthly quota plus, when funded, the combined
+# dollar balance, colored by opencode's rolling bucket. Shown at medium; wide
+# shows the separate opencode/deepseek/kimi pills instead.
 set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -16,8 +16,10 @@ fi
 
 values=$("$script_dir/opencode-quota-util.sh" --values) || exit 1
 read -r rolling _ monthly <<<"$values"
-total=$("$script_dir/llm-quota-util.sh" --total) || exit 1
-awk -v v="${total:-0}" 'BEGIN { exit !(v > 0) }' || exit 1
+# The dollar part is optional: an unfunded balance hides only the total, the
+# percent still renders.
+total=$("$script_dir/llm-quota-util.sh" --total) || total=""
+awk -v v="${total:-0}" 'BEGIN { exit !(v > 0) }' || total=""
 
 # Rolling quota drives the pill color: same colors and 10% buckets as
 # opencode-quota.sh so the gradients line up.
@@ -33,5 +35,7 @@ bg_rolling="$(level_hex "$rolling")"
 style=$(printf '#[fg=%s,bold,bg=%s]' "$fg_ink" "$bg_rolling")
 reset='#[default]'
 
-out="$icon_head$icon_opencode$monthly$icon_percent $icon_usd$total$icon_flat"
+out="$icon_head$icon_opencode$monthly$icon_percent"
+[ -n "$total" ] && out="$out $icon_usd$total"
+out="$out$icon_flat"
 printf '%s%s%s' "$style" "$out" "$reset"
