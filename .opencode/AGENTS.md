@@ -22,7 +22,9 @@
   `.opencode/agents/shell.md` for terminal/shell packages,
   `.opencode/agents/system.md` for desktop/system packages,
   `.opencode/agents/TLoZ.md` for TLoZ game builds, mods, TKMM and saves,
-  `.opencode/agents/eden.md` for Eden emulator config and runtime, and
+  `.opencode/agents/eden.md` for Eden emulator config and runtime,
+  `.opencode/agents/telegram.md` for the Telegram-to-OpenCode bot project in
+  `~/Projects/telegram-bots`, and
   `.opencode/agents/chat.md` for web research and general questions.
 - TotK/BotW on Eden is shared: the TLoZ agent owns game content and saves; the
   eden agent owns emulator config, installation and runtime.
