@@ -45,6 +45,9 @@ Examples:
 - Only list the actual authors of the changes in the signature. An agent that merely executes
   the commit (runs `git commit`) but did not contribute to the code or content changes is NOT
   a co-author and MUST NOT be listed.
+- Requesting, reviewing, or approving a change is not authorship. If an agent wrote the
+  committed content, use the agent signature only, even when the user asked for the change.
+  Add the user signature only when the user actually wrote or edited the committed content.
 - End the body with a blank line followed by a signature:
   - If the agent authored the changes, use an agent signature matching the system prompt exactly
     (e.g., `OpenCode - deepseek-v4.1-flash`, `Claude - deepseek-v4.1-flash[1m]`).
