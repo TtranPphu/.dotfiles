@@ -20,9 +20,7 @@
   custom subagents do the exploring, editing, and fixing.
 - The subagents in use are the custom ones, routed by task:
   `.opencode/agents/shell.md` for terminal/shell packages,
-  `.opencode/agents/system.md` for desktop/system packages,
-  `.opencode/agents/telegram.md` for the Telegram-to-OpenCode bot project in
-  `~/Projects/telegram-bots`, and
+  `.opencode/agents/system.md` for desktop/system packages, and
   `.opencode/agents/chat.md` for web research and general questions.
 - TLoZ and Eden work moved out of this repo on 2026-12-14. Their agents,
   instructions and workspace live in `/mnt/shared/TLoZ` (`AGENTS.md`,
