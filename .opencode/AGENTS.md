@@ -21,13 +21,13 @@
 - The subagents in use are the custom ones, routed by task:
   `.opencode/agents/shell.md` for terminal/shell packages,
   `.opencode/agents/system.md` for desktop/system packages,
-  `.opencode/agents/TLoZ.md` for TLoZ game builds, mods, TKMM and saves,
-  `.opencode/agents/eden.md` for Eden emulator config and runtime,
   `.opencode/agents/telegram.md` for the Telegram-to-OpenCode bot project in
   `~/Projects/telegram-bots`, and
   `.opencode/agents/chat.md` for web research and general questions.
-- TotK/BotW on Eden is shared: the TLoZ agent owns game content and saves; the
-  eden agent owns emulator config, installation and runtime.
+- TLoZ and Eden work moved out of this repo on 2026-12-14. Their agents,
+  instructions and workspace live in `/mnt/shared/TLoZ` (`AGENTS.md`,
+  `.opencode/agents/TLoZ.md`, `.opencode/agents/eden.md`). Do not add game or
+  emulator tasks to this repo's delegation.
 - Subagents do not commit. After they return their changed-file report, hand
   off to the commit workflow below.
 - Prefer spawning subagents in the background (`background: true`) so the main
