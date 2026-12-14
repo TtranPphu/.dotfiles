@@ -22,10 +22,10 @@
   "animations": false,
   "mouse": false,
   "tabs": {
-    "indicators": "numbers",
-    "layout": "vertical",
-    "scope": "cwd",
-    "mode": "off"
+    "indicators": "status",
+    "layout": "horizontal",
+    "scope": "global",
+    "mode": "on"
   },
   "prompt": {
     "paste": "compact",
