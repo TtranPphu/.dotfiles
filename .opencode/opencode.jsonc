@@ -48,7 +48,7 @@
       "subagent": true
     },
     "coordinate": {
-      "description": "Coordinate AI agents across tmux panes via natural language",
+      "description": "Coordinate OpenCode agents via the local HTTP API or tmux panes",
       "template": "Load the coordinate skill and follow its instructions. If a message or receiving agent is specified, craft an inline message or shared file accordingly.",
       "subagent": true
     },

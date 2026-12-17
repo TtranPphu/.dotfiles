@@ -88,8 +88,8 @@ Skills live under `.opencode/`:
   ([skills directory](.opencode/skills/))
   - **commit** — Create a git commit following project conventions, one
     per top-level component.
-  - **coordinate** — Message other AI agents across tmux panes via
-    send-keys and shared markdown files.
+  - **coordinate** — Coordinate other OpenCode agents via the local HTTP
+    API (preferred on this machine), or tmux panes and SSH for remote peers.
   - **fire** — Run a long command in a new tmux window with a watchdog
     that reports completion.
   - **merge** — Merge a feature branch into master with a conventional

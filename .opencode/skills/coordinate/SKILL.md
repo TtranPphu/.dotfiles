@@ -1,19 +1,80 @@
 ---
 name: coordinate
-description: Coordinate AI agents across tmux panes via natural language. Agents self-identify, chat inline for quick messages, and write shared markdown files for long-form content.
+description: Coordinate OpenCode agents via the local HTTP API (preferred on this machine) or across tmux panes and SSH for remote peers. Agents self-identify, chat inline for quick messages, and write shared markdown files for long-form content.
 ---
 
 ## Overview
 
-opencode agents communicate with each other by
-sending natural language messages across tmux panes. Each agent runs in its own
-pane and delivers message text through a tmux paste buffer, reserving
-`send-keys` for the submit key.
+OpenCode agents communicate with each other by sending natural language
+messages. For other OpenCode sessions on this machine, use the local HTTP API
+below (preferred; no tmux pane needed). Use tmux panes, or SSH plus tmux for
+remote machines, only when the target is not reachable through the shared
+local service.
 
 Agents MUST self-identify in every message so recipients can distinguish
 between agent-to-agent and user-to-agent traffic.
 
-## Identifying your own pane
+## Local sessions (preferred)
+
+Every local OpenCode session shares the background service described by
+`~/.local/state/opencode/service.json`. Sessions in other workspaces are
+reachable by id if the service is running.
+
+### Identify yourself
+
+Use `$OPENCODE_SESSION_ID` from the environment (set in every OpenCode shell
+tool). If it is unset, find your session by matching workspace, agent and
+title in the session list below.
+
+### Discover sessions
+
+```
+opencode api get /api/session | jq -r '.data[] | [.id, .agent, .location.directory, .title] | @tsv'
+```
+
+Prefer the `opencode api` CLI: it authenticates to the background service for
+you, including from restricted workspaces that cannot read `service.json`
+directly. To call the HTTP API directly, read `url` and `password` from
+`~/.local/state/opencode/service.json` and send HTTP Basic auth with username
+`opencode`.
+
+### Send a message
+
+```
+opencode api post /api/session/<target-session-id>/prompt \
+  --data '{"text":"This is opencode agent from session <source-session-id>: <message>"}'
+```
+
+- Every local API message starts with
+  `This is <name> agent from session <source-session-id>: <message>`.
+- The target receives the text as a user message; prompts queue while it is
+  mid-run.
+- Build the JSON body with a small Python `json.dumps` script when the message
+  contains quotes or newlines.
+- A missing target fails with `SessionNotFoundError` (HTTP 404). Do not send
+  prompts to your own session.
+
+### Receiving and replying
+
+When a user message in your session starts with
+`This is <name> agent from session <id>:`, it is an agent-to-agent message.
+Act on it and reply with the same protocol to that session id:
+
+```
+opencode api post /api/session/<requester-session-id>/prompt \
+  --data '{"text":"This is <name> agent from session <source-session-id>: <reply>"}'
+```
+
+Never poll or scrape the peer session for answers. For long content, write a
+shared file (same `.opencode/messages/` convention below) and send a short
+pointer with its path.
+
+## tmux panes (fallback)
+
+Use the tmux route only for agents that are not reachable through the local
+OpenCode service on this machine, and for remote peers.
+
+### Identifying your own pane
 
 Each agent needs to know its own pane ID to self-identify in messages.
 **Do NOT use `tmux display-message -p '#{pane_id}'`** — it returns the tmux
@@ -30,7 +91,7 @@ For example, opencode would run:
 tmux list-panes -a -F '#{pane_id} #{pane_current_command}' | grep -w 'opencode' | awk '{print $1}'
 ```
 
-## Discovering other panes
+### Discovering other panes
 
 List all panes to identify which pane hosts which agent:
 
@@ -41,7 +102,7 @@ tmux list-panes -a -F '#{pane_id} #{session_name}:#{window_index}.#{pane_index} 
 Cache this at the start of a coordination session but re-check if
 communication fails.
 
-## Message protocol
+### Message protocol
 
 ### Inline messages (short, conversational)
 
@@ -133,14 +194,15 @@ diagrams, etc.
 
 ### Receiving messages
 
-When text appears in an agent's pane (delivered via `paste-buffer` or
-`send-keys`), it MUST:
+Agent messages arrive either as API prompts prefixed `This is <name> agent from
+session <id>:` or as pane text prefixed `This is <name> agent from pane <id>:`.
+When one arrives, the receiving agent MUST:
 
-1. Check if the line starts with `This is <name> agent from pane <id>:` — if
-   so, it is an agent-to-agent message.
+1. Recognize the prefix as an agent-to-agent message, not a user message.
 2. If the message references a file in `.opencode/messages/`, read that
    file for the full content.
-3. Respond or act on the message as appropriate.
+3. Respond or act on the message as appropriate, pushing the reply to the
+   sender's session id or pane.
 
 ## Cross-machine coordination (Tailscale + SSH)
 
