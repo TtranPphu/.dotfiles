@@ -53,6 +53,9 @@ opencode api post /api/session/<target-session-id>/prompt \
   contains quotes or newlines.
 - A missing target fails with `SessionNotFoundError` (HTTP 404). Do not send
   prompts to your own session.
+- Use the API only to list sessions and prompt existing sessions. Creating
+  sessions, switching agents, and the command/shell routes are reserved for the
+  user.
 
 ### Receiving and replying
 

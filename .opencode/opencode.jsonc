@@ -12,7 +12,15 @@
     { "action": "shell", "resource": "git commit *", "effect": "deny" },
     { "action": "shell", "resource": "git push *", "effect": "deny" },
     { "action": "shell", "resource": "git merge *", "effect": "deny" },
-    { "action": "shell", "resource": "git rebase *", "effect": "deny" }
+    { "action": "shell", "resource": "git rebase *", "effect": "deny" },
+
+    // The committer is reachable only from an interactive /commit or /merge.
+    { "action": "subagent", "resource": "committer", "effect": "deny" },
+    { "action": "shell", "resource": "opencode run *", "effect": "deny" },
+    { "action": "shell", "resource": "opencode api post /api/session *", "effect": "deny" },
+    { "action": "shell", "resource": "opencode api post /api/session/*/agent --data *", "effect": "deny" },
+    { "action": "shell", "resource": "opencode api post /api/session/*/command --data *", "effect": "deny" },
+    { "action": "shell", "resource": "opencode api post /api/session/*/shell --data *", "effect": "deny" }
   ],
   "lsp": {
     "jsonls": {

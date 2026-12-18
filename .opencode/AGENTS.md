@@ -50,8 +50,12 @@
   and `git rebase` for normal sessions. A direct attempt returns
   `Permission denied: shell` by design; do not retry it or route around it.
 - Only the hidden `committer` agent can run those commands, and it is reachable
-  only through the user's `/commit` or `/merge` command. When changes are ready,
-  ask the user to run `/commit`.
+  only through the user's `/commit` or `/merge` command. Do not launch the
+  committer, or create, switch, command, or shell into sessions, through
+  `opencode run` or `opencode api`; those routes are denied. Coordinating with
+  other sessions via the coordinate skill (`opencode api get /api/session` and
+  `/api/session/<id>/prompt`) is allowed. When changes are ready, ask the user
+  to run `/commit`.
 
 ### What This Repo Is
 
