@@ -106,3 +106,6 @@ hl.config({
 -- Find its class with: hyprctl clients
 -- o.transparent_window("my-app")
 -- o.transparent_window("my-app", "0.9 0.85") -- Custom active/inactive opacity.
+
+-- Remove Omarchy's floating-window titlebar (hyprbars) from every window.
+hl.window_rule({ match = { class = ".*" }, ["hyprbars:no_bar"] = true })
