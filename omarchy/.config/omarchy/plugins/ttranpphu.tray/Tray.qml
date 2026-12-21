@@ -193,6 +193,18 @@ BarWidget {
     return ""
   }
 
+  // Nerd Font glyphs for tray apps whose brand icon reads poorly tinted.
+  function trayGlyph(item) {
+    var iid = String(item && item.id || "")
+    if (iid === "TelegramDesktop") return "\uf2c6"
+    if (iid === "steam") return "\uf1b6"
+    var haystack = [item && item.id, item && item.title, item && item.tooltipTitle]
+      .map(function(v) { return String(v || "").toLowerCase() })
+      .join(" ")
+    if (haystack.indexOf("chromium") !== -1 || haystack.indexOf("chrome") !== -1) return "\uf268"
+    return ""
+  }
+
   // steam.desktop's "Library" action, i.e. steam://open/games: opens the
   // library tab in the running client.
   function openSteamLibrary() {
@@ -888,6 +900,7 @@ BarWidget {
 
     required property var modelData
     readonly property string behavior: root.itemBehavior(modelData)
+    readonly property string glyph: root.trayGlyph(modelData)
     // Where the last left press landed, so a held Steam single click can still
     // open the item's menu at the same spot when it has only a menu.
     property point lastLeftClick: Qt.point(0, 0)
@@ -915,11 +928,22 @@ BarWidget {
     }
 
     TrayIcon {
+      visible: trayItemRoot.glyph === ""
       x: Math.round((parent.width - width) / 2)
       y: Math.round((parent.height - height) / 2)
       width: Style.bar.iconSize
       height: Style.bar.iconSize
       icon: trayItemRoot.modelData.icon
+    }
+
+    Text {
+      visible: trayItemRoot.glyph !== ""
+      anchors.centerIn: parent
+      text: trayItemRoot.glyph
+      textFormat: Text.PlainText
+      color: root.bar ? root.bar.barForeground : Commons.Color.bar.text
+      font.family: root.fontFamily
+      font.pixelSize: Style.bar.iconSize
     }
 
     MouseArea {
