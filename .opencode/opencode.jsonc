@@ -14,6 +14,15 @@
     { "action": "shell", "resource": "git merge *", "effect": "deny" },
     { "action": "shell", "resource": "git rebase *", "effect": "deny" },
 
+    // Remotes and global git config change only from an interactive terminal.
+    { "action": "shell", "resource": "git remote add *", "effect": "deny" },
+    { "action": "shell", "resource": "git remote set-url *", "effect": "deny" },
+    { "action": "shell", "resource": "git remote rm *", "effect": "deny" },
+    { "action": "shell", "resource": "git remote remove *", "effect": "deny" },
+    { "action": "shell", "resource": "git remote rename *", "effect": "deny" },
+    { "action": "shell", "resource": "git config *remote.*", "effect": "deny" },
+    { "action": "shell", "resource": "git config --global *", "effect": "deny" },
+
     // The committer is reachable only from an interactive /commit or /merge.
     { "action": "subagent", "resource": "committer", "effect": "deny" },
     { "action": "shell", "resource": "opencode run *", "effect": "deny" },

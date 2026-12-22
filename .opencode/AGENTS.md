@@ -54,8 +54,10 @@
   committer, or create, switch, command, or shell into sessions, through
   `opencode run` or `opencode api`; those routes are denied. Coordinating with
   other sessions via the coordinate skill (`opencode api get /api/session` and
-  `/api/session/<id>/prompt`) is allowed. When changes are ready, ask the user
-  to run `/commit`.
+  `/api/session/<id>/prompt`) is allowed. Do not change git remotes or global
+  git config (`git remote add/set-url/rm/remove/rename`, `git config *remote.*`,
+  `git config --global`); asking the user is required. When changes are ready,
+  ask the user to run `/commit`.
 
 ### What This Repo Is
 
