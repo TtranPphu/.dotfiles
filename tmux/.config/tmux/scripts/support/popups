@@ -17,7 +17,7 @@ case "${1:-}" in
     ;;
   diff)
     # Diff against HEAD including untracked files, without touching the index.
-    # ponytail: temp GIT_INDEX_FILE copy of the real index + intent-to-add.
+    # Temp GIT_INDEX_FILE copy of the real index + intent-to-add.
     root=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "Not a git repository"; exit 0; }
     cd "$root" || exit 0
     index=$(mktemp) || exit 1
