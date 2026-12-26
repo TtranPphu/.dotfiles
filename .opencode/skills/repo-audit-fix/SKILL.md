@@ -1,0 +1,78 @@
+---
+name: repo-audit-fix
+description: Audit one or more code repositories for security, architecture, and coding practices, then prompt the existing sessions that own those repositories to implement the fixes. Use when asked to audit repos, review code quality/security, and remediate the findings.
+user-invocable: true
+allowed-tools: [Subagent, Read, Write, Edit, Bash]
+---
+
+Use this skill to run a multi-repo audit and hand fixes to the repo-owning
+OpenCode sessions.
+
+## Workflow
+
+1. Locate the target repositories and read their `AGENTS.md`, `README.md`, and
+   `.opencode` config. Note any project-specific rules before delegating.
+   Check live credential/state file modes with `stat` only; never read secrets
+   or message content unless explicitly required.
+
+2. Spawn one background read-only audit subagent per repository. Give each
+   explicit constraints:
+   - Do not edit files, make live network/API calls, or start services.
+   - Check file metadata (`stat`) only, never live config/session/state content.
+   - Never use `/tmp`; scratch goes under `.shared/workbench/` and is deleted.
+   - Audit security, architecture, and coding practices.
+   - Check the project's documented contracts and verify claims against the code.
+   - Run only offline tests that use fakes/in-memory storage.
+   - Return severity-ranked findings (Critical/High/Medium/Low) with exact
+     `file:line` references, concrete fixes, strengths, and unverified items.
+   Prefer one subagent per repo so each session keeps full repo context.
+
+3. Wait for the background results; do not duplicate their work. Compile a
+   combined report prioritizing cross-repo security risks first, then
+   architecture and coding-practice findings, strengths, and verification gaps.
+
+4. Hand the fixes to the sessions that own the repositories, not the audit
+   subagents. Discover them first:
+
+   ```
+   opencode api get /api/session | jq -r '.data[] | [.id, .agent, .location.directory, .title] | @tsv'
+   ```
+
+   Pick the primary session whose `location.directory` matches each repo and
+   whose title/role identifies it as the repo owner. Do not prompt your audit
+   subagent sessions with fix instructions. If you already did, interrupt them
+   with `tools.opencode.session.interrupt` and revert any edits they made
+   before continuing.
+
+5. Write the full audit findings for each repo to a shared file under the
+   requester's `.opencode/messages/` using the coordinate skill's naming and
+   header convention. Then send a short prompt to each owning session through
+   the local API (see the coordinate skill; self-identify with
+   `This is opencode agent from session <source-session-id>:`). Include:
+   - The absolute path to its audit findings file.
+   - Fix in priority order: High, then Medium, then Low/hygiene where safe.
+   - Preserve pre-existing uncommitted changes; do not revert unrelated work.
+   - Do not commit or push.
+   - Do not read, print, or modify live secrets/config/state, and do not make
+     live API calls or start services.
+   - Never use `/tmp`.
+   - Implement defense-in-depth where external trust/permission semantics are
+     unverified, and document assumptions.
+   - Add/update offline tests, fix inaccurate docs/example config, run offline
+     tests and syntax checks.
+   - Reply to the requester session with files changed, findings fixed or
+     deferred with reasons, checks run, and open questions.
+
+6. Wait for the owning sessions to reply through the API; never poll or scrape
+   their transcripts for answers. Summarize changes and verification for the
+   user. Do not commit; ask the user to run `/commit` for each repo when ready.
+
+## Notes
+
+- The audit subagents are disposable read-only reviewers; the repo-owning
+  sessions keep the implementation context and should receive the fix work.
+- Subagent sessions should not commit. The dotfiles repo uses the hidden
+  committer via `/commit`.
+- Keep findings and reports plain ASCII per the communication style guide.
+- If a repo has no existing owning session, ask the user before creating one;
+  do not use `opencode run` or reserved session-creation routes.
