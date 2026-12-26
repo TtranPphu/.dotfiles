@@ -28,6 +28,7 @@ require("hypr.autostart")
 require("hypr.apps.telegram")
 require("hypr.apps.messenger")
 require("hypr.apps.eden")
+require("hypr.apps.citrix")
 require("hypr.apps.no-rest-for-the-wicked")
 require("hypr.qconsole")
 
