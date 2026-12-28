@@ -1,6 +1,6 @@
 ---
 name: repo-audit-fix
-description: Audit one or more code repositories for security, architecture, and coding practices, then prompt the existing sessions that own those repositories to implement the fixes. Use when asked to audit repos, review code quality/security, and remediate the findings.
+description: Audit one or more code repositories for security, architecture, and coding practices, then notify and prompt the existing sessions that own those repositories to implement the fixes. Use when asked to audit repos, review code quality/security, and remediate the findings.
 user-invocable: true
 allowed-tools: [Subagent, Read, Write, Edit, Bash]
 ---
@@ -31,8 +31,9 @@ OpenCode sessions.
    combined report prioritizing cross-repo security risks first, then
    architecture and coding-practice findings, strengths, and verification gaps.
 
-4. Hand the fixes to the sessions that own the repositories, not the audit
-   subagents. Discover them first:
+4. Always notify the sessions that own the repositories as the final step of
+   an audit. Do not wait for the user to ask; this is part of completing the
+   audit workflow. Discover them first:
 
    ```
    opencode api get /api/session | jq -r '.data[] | [.id, .agent, .location.directory, .title] | @tsv'
@@ -51,6 +52,9 @@ OpenCode sessions.
    `This is opencode agent from session <source-session-id>:`). Include:
    - The absolute path to its audit findings file.
    - Fix in priority order: High, then Medium, then Low/hygiene where safe.
+   - The owning agent may object to any finding with the contextual reason;
+     the main/requester agent reviews objections and has the final say on
+     which objections are accepted or overruled.
    - Preserve pre-existing uncommitted changes; do not revert unrelated work.
    - Do not commit or push.
    - Do not read, print, or modify live secrets/config/state, and do not make
@@ -60,17 +64,21 @@ OpenCode sessions.
      unverified, and document assumptions.
    - Add/update offline tests, fix inaccurate docs/example config, run offline
      tests and syntax checks.
-   - Reply to the requester session with files changed, findings fixed or
-     deferred with reasons, checks run, and open questions.
+   - Reply to the requester session with files changed, findings fixed,
+     objected or deferred with reasons, checks run, and open questions.
 
 6. Wait for the owning sessions to reply through the API; never poll or scrape
-   their transcripts for answers. Summarize changes and verification for the
-   user. Do not commit; ask the user to run `/commit` for each repo when ready.
+   their transcripts for answers. When an agent objects, evaluate its
+   contextual reason, rule accept or overrule, and reply with the ruling.
+   Summarize changes and verification for the user. Do not commit; ask the
+   user to run `/commit` for each repo when ready.
 
 ## Notes
 
 - The audit subagents are disposable read-only reviewers; the repo-owning
   sessions keep the implementation context and should receive the fix work.
+- Notification of repo owners is the mandatory final step of an audit; do not
+  leave it as an optional follow-up waiting for the user to request it.
 - Subagent sessions should not commit. The dotfiles repo uses the hidden
   committer via `/commit`.
 - Keep findings and reports plain ASCII per the communication style guide.
