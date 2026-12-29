@@ -1,5 +1,5 @@
 ---
-name: repo-audit-fix
+name: audit
 description: Audit one or more code repositories for security, architecture, and coding practices, then notify and prompt the existing sessions that own those repositories to implement the fixes. Use when asked to audit repos, review code quality/security, and remediate the findings.
 user-invocable: true
 allowed-tools: [Subagent, Read, Write, Edit, Bash]
@@ -20,10 +20,12 @@ give each its own audit subagent and owning-session prompt:
 
 ## Workflow
 
-1. Locate the target repositories and read their `AGENTS.md`, `README.md`, and
-   `.opencode` config. Note any project-specific rules before delegating.
-   Check live credential/state file modes with `stat` only; never read secrets
-   or message content unless explicitly required.
+1. Locate the target repositories and read their `AGENTS.md`, `README.md`,
+   `.opencode` config, and `.opencode/docs/security-checklist.md` when present.
+   Note any project-specific rules before delegating. Auditor subagents follow
+   the dotfiles rules plus the audited repo's own rules. Check live
+   credential/state file modes with `stat` only; never read secrets or message
+   content unless explicitly required.
 
 2. Spawn one background read-only audit subagent per repository. Give each
    explicit constraints:
@@ -31,6 +33,8 @@ give each its own audit subagent and owning-session prompt:
    - Check file metadata (`stat`) only, never live config/session/state content.
    - Never use `/tmp`; scratch goes under `.shared/workbench/` and is deleted.
    - Audit security, architecture, and coding practices.
+   - Read and apply the repo's `.opencode/docs/security-checklist.md` as the
+     security baseline, plus the dotfiles rules and the audited repo's rules.
    - Check the project's documented contracts and verify claims against the code.
    - Run only offline tests that use fakes/in-memory storage.
    - Return severity-ranked findings (Critical/High/Medium/Low) with exact

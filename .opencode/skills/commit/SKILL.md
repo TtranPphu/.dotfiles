@@ -22,6 +22,11 @@ This repository is organized around top-level components. When making commits:
 
 See [commit-conventions.md](.opencode/docs/commit-conventions.md) for the shared message format rules.
 
+Before committing, audit the changed diff against
+[security-checklist.md](.opencode/docs/security-checklist.md). Do not commit if
+a Critical or High security issue remains unresolved; report it to the user
+instead.
+
 ## Workflow
 
 When asked to make commits:
@@ -41,7 +46,9 @@ When asked to make commits:
    Use this to understand why the changes exist; the diff and repository state
    remain authoritative. Skip silently if the database or tables are unavailable.
 3. Identify distinct top-level components with changes.
-4. Review diffs for each component before staging.
+4. Review diffs for each component before staging and check them against
+   `.opencode/docs/security-checklist.md`; stop and report any unresolved
+   Critical or High risk.
 5. Stage only one component at a time (never `git add -A`).
 6. Commit that component with the required message format.
 7. Repeat for the remaining components.
