@@ -161,6 +161,16 @@ render() {
   printf '%s%s%s' "$style" "$out" "$reset"
 
   if [[ "$size" != narrow ]]; then
+    # Resolve the battery pill style once so every pill in the row agrees:
+    # wide layouts drop the percentages to icons only once four or more
+    # battery modules are visible.
+    source "$script_dir/battery-mode.sh"
+    if battery_show_percent; then
+      export DOTFILES_BATTERY_SHOW_PERCENT=1
+    else
+      export DOTFILES_BATTERY_SHOW_PERCENT=0
+    fi
+
     # Battery indicator
     "$script_dir/battery.sh"
 

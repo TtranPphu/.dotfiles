@@ -6,6 +6,7 @@ UTIL="$SCRIPT_DIR/keyboard-util.sh"
 source "$SCRIPT_DIR/icon.sh"
 source "$SCRIPT_DIR/layout.sh"
 source "$SCRIPT_DIR/level-color.sh"
+source "$SCRIPT_DIR/battery-mode.sh"
 
 data=$("$UTIL") || exit 1
 left="${data%% *}"
@@ -23,7 +24,7 @@ style_left=$(printf '#[fg=%s,bold,bg=%s]' "$fg_muted" "$bg_left")
 style_right=$(printf '#[fg=%s,bold,bg=%s]' "$fg_muted" "$bg_right")
 reset='#[default]'
 
-if [[ "$(layout_size_fast)" == wide ]]; then
+if battery_show_percent; then
   icon_percent="$(nerd_font_icon percent)"
   out_left="$icon_head$icon_keyboard$left$icon_percent$icon_flat"
   out_right="$icon_head$icon_keyboard$right$icon_percent$icon_flat"
