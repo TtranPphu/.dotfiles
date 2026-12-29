@@ -8,6 +8,16 @@ allowed-tools: [Subagent, Read, Write, Edit, Bash]
 Use this skill to run a multi-repo audit and hand fixes to the repo-owning
 OpenCode sessions.
 
+## Telegram stack repositories
+
+When auditing the Telegram stack, include all three separate repositories and
+give each its own audit subagent and owning-session prompt:
+
+- `~/Projects/telegram-bots`
+- `~/Projects/telegram-mcp`
+- `~/Projects/telegram-chat-personas` (personas are now a separate repo, not
+  inside `telegram-bots`)
+
 ## Workflow
 
 1. Locate the target repositories and read their `AGENTS.md`, `README.md`, and
